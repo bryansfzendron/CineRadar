@@ -5,7 +5,7 @@
 
 import { Arr } from '../integrations/arr.ts';
 import { errorMessage } from '../integrations/http.ts';
-import { magnetHash } from '../integrations/qbittorrent.ts';
+import { itemTag, magnetHash } from '../integrations/qbittorrent.ts';
 import type { Services } from '../services.ts';
 import type { StoredItem, StoredRelease } from '../store.ts';
 import { ensureArr } from './search.ts';
@@ -39,9 +39,11 @@ export async function dispatchRelease(svc: Services, item: StoredItem, release: 
     if (pushed.approved) {
       via = arr.service;
     } else if (svc.qbit.configured && (release.magnetUrl || release.downloadUrl)) {
-      await svc.qbit.add((release.magnetUrl ?? release.downloadUrl)!);
-      const hash = release.infoHash ?? magnetHash(release.magnetUrl);
-      svc.store.update(item.id, { downloadHash: hash });
+      const tag = itemTag(item.id);
+      await svc.qbit.add((release.magnetUrl ?? release.downloadUrl)!, tag);
+      const hash = release.infoHash?.toLowerCase() ?? magnetHash(release.magnetUrl) ?? (await svc.qbit.hashByTag(tag).catch(() => null));
+      // Sem hash ainda, o acompanhamento acha o torrent pela tag.
+      if (hash) svc.store.update(item.id, { downloadHash: hash });
       via = 'qBittorrent';
       svc.store.event(item.id, 'info', `${arr.service} recusou o push (${pushed.rejections.join('; ') || 'sem motivo'}); enviado direto ao qBittorrent`);
     } else {

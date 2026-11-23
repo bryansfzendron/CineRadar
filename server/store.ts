@@ -321,6 +321,14 @@ export class Store {
   }
 
   /** Itens prontos para uma nova busca. */
+  /** Itens presos em "searching" (o processo reiniciou no meio da busca) voltam para a fila agora. */
+  resetStaleSearching(): number {
+    const res = this.db
+      .prepare(`UPDATE items SET status = 'wanted', status_detail = NULL, next_search_at = NULL, updated_at = ? WHERE status = 'searching'`)
+      .run(now());
+    return Number(res.changes);
+  }
+
   dueForSearch(limit: number): StoredItem[] {
     const rows = this.db
       .prepare(`${ITEM_SELECT} WHERE i.status IN ('wanted','found','error') AND (i.next_search_at IS NULL OR i.next_search_at <= ?) ORDER BY i.next_search_at LIMIT ?`)

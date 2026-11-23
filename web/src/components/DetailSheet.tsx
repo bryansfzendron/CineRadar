@@ -30,18 +30,24 @@ export function DetailSheet({ id, onClose }: { id: number; onClose: () => void }
     void qc.invalidateQueries({ queryKey: ['items'] });
   };
 
-  const search = useMutation({ mutationFn: () => api.searchNow(id), onSuccess: () => (setMessage('Busca iniciada.'), refresh()) });
+  const failed = (fallback: string) => (err: unknown) => setMessage(err instanceof Error ? err.message : fallback);
+  const search = useMutation({
+    mutationFn: () => api.searchNow(id),
+    onSuccess: (res) => (setMessage(res.started ? 'Busca iniciada.' : 'Já tem uma busca deste título na fila.'), refresh()),
+    onError: failed('Não foi possível buscar.'),
+  });
   const remove = useMutation({
     mutationFn: () => api.removeItem(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['items'] });
       onClose();
     },
+    onError: failed('Não foi possível tirar da lista.'),
   });
   const send = useMutation({
     mutationFn: (r: Release) => api.dispatch(id, r.id),
     onSuccess: (res) => (setMessage(`Enviado para o ${res.via}.`), refresh()),
-    onError: (err) => setMessage(err instanceof Error ? err.message : 'Não foi possível enviar.'),
+    onError: failed('Não foi possível enviar.'),
   });
 
   const item = detail.data;
@@ -101,6 +107,7 @@ export function DetailSheet({ id, onClose }: { id: number; onClose: () => void }
                       type="button"
                       className="btn btn-quiet"
                       onClick={() => confirm(`Tirar "${item.title}" da lista? O que já foi baixado continua no Plex/Jellyfin.`) && remove.mutate()}
+                      disabled={remove.isPending}
                     >
                       <Trash2 size={14} aria-hidden /> Tirar da lista
                     </button>
@@ -192,10 +199,20 @@ function ReleaseRow({ r, busy, onSend }: { r: Release; busy: boolean; onSend: ()
       </div>
       <div className="release-action">
         {r.status === 'sent' ? (
-          <span className="sent-mark">Enviado</span>
+          <>
+            <span className="sent-mark">Enviado</span>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => confirm(`Enviar "${r.title}" de novo? Use se o download travou ou foi apagado.`) && onSend()}
+              disabled={busy}
+            >
+              {busy ? 'Enviando…' : 'Enviar de novo'}
+            </button>
+          </>
         ) : (
           <button type="button" className="btn btn-primary" onClick={onSend} disabled={busy}>
-            {busy ? 'Enviando…' : 'Baixar esta'}
+            {busy ? 'Enviando…' : r.status === 'failed' ? 'Tentar de novo' : 'Baixar esta'}
           </button>
         )}
       </div>

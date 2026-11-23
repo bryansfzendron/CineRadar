@@ -6,6 +6,7 @@ import type { ArrQueueRecord } from '../integrations/arr.ts';
 import { errorMessage } from '../integrations/http.ts';
 import type { JellyfinEntry } from '../integrations/jellyfin.ts';
 import type { PlexEntry } from '../integrations/plex.ts';
+import { hasTag, itemTag, type QbTorrent } from '../integrations/qbittorrent.ts';
 import type { Services } from '../services.ts';
 import type { StoredItem } from '../store.ts';
 
@@ -37,27 +38,25 @@ export async function syncDownloads(svc: Services): Promise<void> {
   const queues: Record<'movie' | 'series', ArrQueueRecord[] | null> = { movie: null, series: null };
   if (items.some((i) => i.kind === 'movie') && svc.radarr.configured) queues.movie = await svc.radarr.queue().catch(() => null);
   if (items.some((i) => i.kind === 'series') && svc.sonarr.configured) queues.series = await svc.sonarr.queue().catch(() => null);
-  const torrents = items.some((i) => i.downloadHash) && svc.qbit.configured ? await svc.qbit.torrents().catch(() => []) : [];
+  const torrents = svc.qbit.configured ? await svc.qbit.torrents().catch(() => []) : [];
 
   for (const item of items) {
     // Baixado direto pelo qBittorrent (o *arr recusou o push).
-    if (item.downloadHash) {
-      const t = torrents.find((x) => x.hash.toLowerCase() === item.downloadHash);
-      if (t) {
-        if (t.progress >= 1 && !(item.statusDetail ?? '').startsWith('Importando')) {
-          const arr = item.kind === 'movie' ? svc.radarr : svc.sonarr;
-          try {
-            const n = await arr.manualImport(t.content_path, item.arrId!);
-            svc.store.update(item.id, { status: 'downloading', progress: 1, statusDetail: `Importando ${n} arquivo(s) no ${arr.service}` });
-            svc.store.event(item.id, 'download', `Download concluído; ${arr.service} importando ${n} arquivo(s)`);
-          } catch (err) {
-            svc.store.update(item.id, { statusDetail: `Importação falhou: ${errorMessage(err)}` });
-          }
-        } else if (t.progress < 1) {
-          svc.store.update(item.id, { status: 'downloading', progress: t.progress, statusDetail: `Baixando no qBittorrent (${t.state})` });
+    const t = itemTorrent(torrents, item);
+    if (t) {
+      if (t.progress >= 1 && !(item.statusDetail ?? '').startsWith('Importando')) {
+        const arr = item.kind === 'movie' ? svc.radarr : svc.sonarr;
+        try {
+          const n = await arr.manualImport(t.content_path, item.arrId!);
+          svc.store.update(item.id, { status: 'downloading', progress: 1, statusDetail: `Importando ${n} arquivo(s) no ${arr.service}` });
+          svc.store.event(item.id, 'download', `Download concluído; ${arr.service} importando ${n} arquivo(s)`);
+        } catch (err) {
+          svc.store.update(item.id, { statusDetail: `Importação falhou: ${errorMessage(err)}` });
         }
-        continue;
+      } else if (t.progress < 1) {
+        svc.store.update(item.id, { status: 'downloading', progress: t.progress, statusDetail: `Baixando no qBittorrent (${t.state})` });
       }
+      continue;
     }
     const queue = item.kind === 'movie' ? queues.movie : queues.series;
     if (!queue || !item.arrId) continue;
@@ -69,6 +68,16 @@ export async function syncDownloads(svc: Services): Promise<void> {
     if (item.status !== 'downloading') svc.store.event(item.id, 'download', 'Download começou');
     svc.store.update(item.id, { status: 'downloading', progress, statusDetail: queueDetail(records[0]!) });
   }
+}
+
+/**
+ * O torrent do item no qBittorrent: pelo hash gravado ou pela tag do item. Se houver mais de um (o pedido
+ * foi reenviado), vale o mais adiantado, para um reenvio não esconder o que já estava quase pronto.
+ */
+export function itemTorrent<T extends Pick<QbTorrent, 'hash' | 'tags' | 'progress'>>(torrents: T[], item: Pick<StoredItem, 'id' | 'downloadHash'>): T | null {
+  const tag = itemTag(item.id);
+  const mine = torrents.filter((t) => t.hash.toLowerCase() === item.downloadHash || hasTag(t, tag));
+  return mine.sort((a, b) => b.progress - a.progress)[0] ?? null;
 }
 
 /** Plex/Jellyfin (e arquivos no Radarr/Sonarr) → "Disponível", com os links. */

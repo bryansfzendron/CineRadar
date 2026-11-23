@@ -894,6 +894,13 @@ select {
   color: var(--texto-3);
 }
 
+.release-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
 .sent-mark {
   color: var(--azul);
   font-weight: 600;
@@ -943,6 +950,7 @@ select {
   }
   .release-action {
     grid-column: 1 / -1;
+    align-items: stretch;
   }
   .release-action .btn {
     width: 100%;

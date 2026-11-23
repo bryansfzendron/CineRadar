@@ -11,6 +11,15 @@ export interface QbTorrent {
   content_path: string;
   save_path: string;
   category: string;
+  /** Separadas por vírgula. */
+  tags: string;
+}
+
+/** Tag que liga o torrent ao item, para achá-lo mesmo quando o release não traz o hash (link .torrent). */
+export const itemTag = (itemId: number) => `cineradar-${itemId}`;
+
+export function hasTag(t: Pick<QbTorrent, 'tags'>, tag: string): boolean {
+  return (t.tags ?? '').split(',').some((x) => x.trim() === tag);
 }
 
 export class QBittorrent {
@@ -65,10 +74,20 @@ export class QBittorrent {
     return (await this.call('/app/version')).trim();
   }
 
-  async add(urlOrMagnet: string): Promise<void> {
+  async add(urlOrMagnet: string, tag?: string): Promise<void> {
     await this.call('/torrents/createCategory', { category: this.category, savePath: '' }).catch(() => undefined);
-    const res = await this.call('/torrents/add', { urls: urlOrMagnet, category: this.category });
+    const res = await this.call('/torrents/add', { urls: urlOrMagnet, category: this.category, ...(tag ? { tags: tag } : {}) });
     if (res.trim() !== 'Ok.') throw new Error(`qBittorrent recusou o torrent: ${res.trim()}`);
+  }
+
+  /** Hash do torrent mais novo com a tag. O qBittorrent baixa o .torrent em segundo plano: espera um pouco. */
+  async hashByTag(tag: string, tries = 10, waitMs = 1000): Promise<string | null> {
+    for (let i = 0; i < tries; i++) {
+      const list = JSON.parse(await this.call(`/torrents/info?tag=${encodeURIComponent(tag)}&sort=added_on&reverse=true`)) as QbTorrent[];
+      if (list[0]) return list[0].hash.toLowerCase();
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+    return null;
   }
 
   async torrents(): Promise<QbTorrent[]> {

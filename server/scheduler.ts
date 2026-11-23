@@ -2,7 +2,7 @@
 
 import { autoDispatch } from './engine/dispatch.ts';
 import { searchItem } from './engine/search.ts';
-import { syncAvailability, syncDownloads } from './engine/sync.ts';
+import { isActive, syncAvailability, syncDownloads } from './engine/sync.ts';
 import { errorMessage } from './integrations/http.ts';
 import type { Services } from './services.ts';
 import type { StoredItem } from './store.ts';
@@ -27,6 +27,10 @@ export class Scheduler {
 
   start(): void {
     this.running = true;
+    // Busca interrompida por um reinício: o item ficaria em "searching" para sempre (o ciclo não pega
+    // esse status e a tela desabilita "Buscar agora").
+    const stale = this.svc.store.resetStaleSearching();
+    if (stale > 0) this.svc.log.warn(`[scheduler] ${stale} busca(s) interrompida(s) voltaram para a fila`);
     this.every(60_000, () => this.tickSearch(), 5_000);
     this.every(45_000, () => syncDownloads(this.svc), 15_000);
     this.every(5 * 60_000, () => syncAvailability(this.svc), 10_000);
@@ -68,16 +72,32 @@ export class Scheduler {
   search(item: StoredItem): Promise<void> {
     if (this.searching.has(item.id)) return Promise.resolve();
     this.searching.add(item.id);
-    this.svc.store.update(item.id, { status: 'searching', statusDetail: 'Na fila de busca…' });
-    const run = this.queue.then(() => this.runSearch(item));
-    this.queue = run.catch(() => undefined);
+    // Item já enviado/baixando/no Plex: a busca só atualiza as versões, sem mexer no status.
+    if (!keepsStatus(item)) this.svc.store.update(item.id, { status: 'searching', statusDetail: 'Na fila de busca…' });
+    const run = this.queue
+      .then(() => this.runSearch(item.id))
+      .catch((err) => this.svc.log.error(`[scheduler] busca de ${item.title}: ${errorMessage(err)}`));
+    this.queue = run;
     return run;
   }
 
-  private async runSearch(item: StoredItem): Promise<void> {
+  private async runSearch(itemId: number): Promise<void> {
+    const { store } = this.svc;
+    try {
+      // Relê: enquanto esperava na fila, o item pode ter sido tirado da lista ou enviado à mão.
+      const item = store.getItem(itemId);
+      if (!item) return;
+      const keep = keepsStatus(item);
+      const previous = item.status;
+      if (!keep) store.update(item.id, { status: 'searching', statusDetail: 'Procurando nas fontes…' });
+      await this.searchAndApply(item, previous, keep);
+    } finally {
+      this.searching.delete(itemId);
+    }
+  }
+
+  private async searchAndApply(item: StoredItem, previous: StoredItem['status'], keep: boolean): Promise<void> {
     const { store, settings } = this.svc;
-    const previous = item.status;
-    store.update(item.id, { status: 'searching', statusDetail: 'Procurando nas fontes…' });
     try {
       const result = await searchItem(this.svc, item);
       // Se todas as fontes falharam, mantém o que já havia em vez de apagar.
@@ -94,6 +114,7 @@ export class Scheduler {
         `Busca em ${sources}: ${result.releases.length} versão(ões), ${pt.length} em português${failedAll ? ' (fontes com erro)' : ''}`,
       );
       for (const e of result.errors.slice(0, 3)) store.event(item.id, 'error', e);
+      if (keep) return;
 
       if (pt.length > 0) {
         const best = pt[0]!;
@@ -121,10 +142,15 @@ export class Scheduler {
         });
       }
     } catch (err) {
-      store.update(item.id, { status: 'error', statusDetail: errorMessage(err), nextSearchAt: new Date(Date.now() + 3600_000).toISOString() });
+      // Tirado da lista durante a busca: não há o que registrar.
+      if (!store.getItem(item.id)) return;
+      if (!keep) store.update(item.id, { status: 'error', statusDetail: errorMessage(err), nextSearchAt: new Date(Date.now() + 3600_000).toISOString() });
       store.event(item.id, 'error', `Busca falhou: ${errorMessage(err)}`);
-    } finally {
-      this.searching.delete(item.id);
     }
   }
+}
+
+/** Já enviado, baixando ou disponível: buscar de novo não pode tirar o item de lá nem mandar outra cópia. */
+function keepsStatus(item: StoredItem): boolean {
+  return isActive(item) || item.status === 'available';
 }
