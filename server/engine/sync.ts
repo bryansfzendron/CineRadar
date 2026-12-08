@@ -7,6 +7,7 @@ import { errorMessage } from '../integrations/http.ts';
 import type { JellyfinEntry } from '../integrations/jellyfin.ts';
 import type { PlexEntry } from '../integrations/plex.ts';
 import { hasTag, itemTag, type QbTorrent } from '../integrations/qbittorrent.ts';
+import { isCamFile } from './ptbr.ts';
 import type { Services } from '../services.ts';
 import type { StoredItem } from '../store.ts';
 
@@ -104,8 +105,15 @@ export async function syncAvailability(svc: Services): Promise<void> {
 
   // Filmes com arquivo no Radarr contam como disponíveis mesmo antes do Plex/Jellyfin terminarem de varrer.
   const radarrFiles = new Set<number>();
+  // Cópia gravada no cinema não conta como "tem": o título continua sendo procurado até achar uma boa.
+  const radarrCam = new Set<number>();
   if (svc.radarr.configured && items.some((i) => i.kind === 'movie')) {
-    for (const m of await svc.radarr.movies().catch(() => [])) if (m.hasFile) radarrFiles.add(m.tmdbId);
+    for (const m of await svc.radarr.movies().catch(() => [])) {
+      if (!m.hasFile) continue;
+      radarrFiles.add(m.tmdbId);
+      const q = m.movieFile?.quality?.quality?.name ?? '';
+      if (CAM_QUALITIES.has(q.toUpperCase()) || (m.movieFile?.relativePath && isCamFile(m.movieFile.relativePath))) radarrCam.add(m.tmdbId);
+    }
   }
   const sonarrDone = new Map<number, number>();
   if (svc.sonarr.configured && items.some((i) => i.kind === 'series')) {
@@ -124,8 +132,18 @@ export async function syncAvailability(svc: Services): Promise<void> {
 
     const inServer = Boolean(p || j);
     const hasFiles = item.kind === 'movie' ? radarrFiles.has(item.tmdbId) : (item.arrId ? (sonarrDone.get(item.arrId) ?? 0) > 0 : false);
+    // Só cópia de cinema (todos os arquivos conhecidos são CAM/TS): volta a procurar.
+    const verdicts = item.kind === 'movie' ? [...(p?.files ?? []).map(isCamFile), ...(hasFiles ? [radarrCam.has(item.tmdbId)] : [])] : [];
+    const camOnly = verdicts.length > 0 && verdicts.every(Boolean);
     if (replacementPending(item)) {
       // a cópia antiga já está lá; quem fecha a troca é o acompanhamento do download
+    } else if (camOnly) {
+      if (item.status === 'available') {
+        patch.status = 'wanted';
+        patch.statusDetail = CAM_DETAIL;
+        patch.nextSearchAt = new Date().toISOString();
+        svc.store.event(item.id, 'info', 'No Plex só tem cópia gravada no cinema (CAM); procurando uma versão boa em português');
+      }
     } else if ((inServer || hasFiles) && item.status !== 'available') {
       patch.status = 'available';
       patch.progress = null;
@@ -147,6 +165,9 @@ export async function refreshLibraries(svc: Services): Promise<void> {
   if (svc.jellyfin.configured) tasks.push(svc.jellyfin.refresh().catch((err) => svc.log.warn(`Jellyfin refresh: ${errorMessage(err)}`)));
   await Promise.all(tasks);
 }
+
+const CAM_QUALITIES = new Set(['CAM', 'TELESYNC', 'TELECINE', 'WORKPRINT']);
+export const CAM_DETAIL = 'Só tem cópia CAM (do cinema) · procurando versão boa';
 
 /** Já tem uma cópia no Plex/Jellyfin: o envio é uma troca, não o primeiro download. */
 export function isReplacement(item: Pick<StoredItem, 'plexKey' | 'jellyfinId'>): boolean {

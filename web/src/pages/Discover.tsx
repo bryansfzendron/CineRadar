@@ -127,9 +127,12 @@ function ResultCard({ r }: { r: DiscoverResult }) {
       onOpen={inList ? () => setParams({ item: String(inList.id) }) : undefined}
       action={
         inList ? (
-          <span className="want want-done">
-            <Check size={14} aria-hidden /> {STATUS_LABEL[inList.status]}
-          </span>
+          <div className="want-stack">
+            <span className="want want-done">
+              <Check size={14} aria-hidden /> {STATUS_LABEL[inList.status]}
+            </span>
+            <SearchVersions kind={r.kind} tmdbId={r.tmdbId} />
+          </div>
         ) : r.inLibrary ? (
           <div className="want-stack">
             <span className="want want-done own">

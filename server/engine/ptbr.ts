@@ -62,6 +62,15 @@ export function detectResolution(t: string): ParsedRelease['resolution'] {
   return null;
 }
 
+/**
+ * Arquivo de cinema (CAM/telesync/telecine) pelo nome: "Filme (2026) CAM.mkv". Tira a extensão antes, para
+ * um ".ts" não virar telesync.
+ */
+export function isCamFile(path: string): boolean {
+  const base = path.split(/[\/]/).pop() ?? path;
+  return detectQuality(normalize(base.replace(/\.[a-z0-9]{2,4}$/i, ''))) === 'cam';
+}
+
 export function detectQuality(t: string): ParsedRelease['quality'] {
   if (/\b(cam|camrip|hdcam|ts|telesync|hdts|tc|telecine|pdvd)\b/.test(t)) return 'cam';
   if (/\bremux\b/.test(t)) return 'remux';

@@ -50,6 +50,7 @@ export interface ArrMovie {
   imdbId?: string;
   hasFile?: boolean;
   monitored: boolean;
+  movieFile?: { relativePath?: string; quality?: { quality?: { name?: string } } };
 }
 
 export interface ArrSeries {

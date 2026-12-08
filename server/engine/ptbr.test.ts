@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectLanguage, matchesTitle, parseRelease } from './ptbr.ts';
+import { detectLanguage, isCamFile, matchesTitle, parseRelease } from './ptbr.ts';
 import { autoDecision, DEFAULT_AUTO_RULE, scoreRelease } from './score.ts';
 
 describe('detectLanguage', () => {
@@ -121,5 +121,15 @@ describe('scoreRelease / autoDecision', () => {
   it('a nota fica entre 0 e 100', () => {
     expect(score('Filme.2025.HDCAM', 50 * GB, 0).s).toBe(0);
     expect(score('Filme.2025.2160p.REMUX.DUAL.x265', 10 * GB, 5000).s).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('isCamFile', () => {
+  it('reconhece cópia de cinema pelo nome do arquivo', () => {
+    expect(isCamFile('/data/Media/Movies/X (2026)/The Hunger Games Sunrise on the Reaping (2026) CAM.mkv')).toBe(true);
+    expect(isCamFile('Filme.2026.HDTS.x264.mkv')).toBe(true);
+    expect(isCamFile('Filme.2026.1080p.WEB-DL.DUAL.mkv')).toBe(false);
+    // extensão .ts não é telesync
+    expect(isCamFile('Filme.2026.1080p.BluRay.ts')).toBe(false);
   });
 });

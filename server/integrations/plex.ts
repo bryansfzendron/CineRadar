@@ -13,6 +13,8 @@ export interface PlexEntry {
   ratingKey: string;
   title: string;
   year: number | null;
+  /** Arquivos do título (filmes); vazio quando o Plex não diz. */
+  files: string[];
 }
 
 export class Plex {
@@ -56,11 +58,14 @@ export class Plex {
       if (section.type !== 'movie' && section.type !== 'show') continue;
       const kind: Kind = section.type === 'movie' ? 'movie' : 'series';
       const data = await this.req<{
-        MediaContainer: { Metadata?: { ratingKey: string; title: string; year?: number; Guid?: { id: string }[] }[] };
+        MediaContainer: {
+          Metadata?: { ratingKey: string; title: string; year?: number; Guid?: { id: string }[]; Media?: { Part?: { file?: string }[] }[] }[];
+        };
       }>(`/library/sections/${section.key}/all`, { includeGuids: 1 });
       for (const m of data.MediaContainer.Metadata ?? []) {
         const tmdb = m.Guid?.find((g) => g.id.startsWith('tmdb://'))?.id.slice(7);
-        if (tmdb) map.set(`${kind}:${tmdb}`, { ratingKey: m.ratingKey, title: m.title, year: m.year ?? null });
+        const files = (m.Media ?? []).flatMap((md) => (md.Part ?? []).map((p) => p.file ?? '')).filter(Boolean);
+        if (tmdb) map.set(`${kind}:${tmdb}`, { ratingKey: m.ratingKey, title: m.title, year: m.year ?? null, files });
       }
     }
     return map;
