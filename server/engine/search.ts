@@ -86,7 +86,14 @@ export function searchQueries(item: Pick<StoredItem, 'kind' | 'title' | 'origina
   });
 }
 
-function fromArr(r: ArrRelease, source: 'radarr' | 'sonarr'): RawRelease {
+/**
+ * O *arr não casou o release com o título: indexador que devolve o catálogo inteiro quando não acha nada
+ * (Nárnia na busca de Jogos Vorazes). Esses passam pela mesma conferência de título das outras fontes.
+ */
+const TITLE_REJECTION = /unknown (movie|series)|wrong (movie|series)|unable to (parse|identify)/i;
+
+export function fromArr(r: ArrRelease, source: 'radarr' | 'sonarr'): RawRelease {
+  const rejections = rejectionText(r.rejections);
   return {
     source,
     sourceName: source === 'radarr' ? 'Radarr' : 'Sonarr',
@@ -102,11 +109,11 @@ function fromArr(r: ArrRelease, source: 'radarr' | 'sonarr'): RawRelease {
     downloadUrl: r.downloadUrl ?? null,
     magnetUrl: r.magnetUrl ?? null,
     infoHash: r.infoHash ?? null,
-    matched: true,
+    matched: !rejections.some((x) => TITLE_REJECTION.test(x)),
     arrLanguages: (r.languages ?? []).map((l) => l.name),
     arrSeason: r.seasonNumber ?? null,
     customFormatScore: r.customFormatScore ?? null,
-    arrRejections: [...new Set(rejectionText(r.rejections).filter((x) => !IGNORED_REJECTIONS.test(x)).map(translateRejection))],
+    arrRejections: [...new Set(rejections.filter((x) => !IGNORED_REJECTIONS.test(x)).map(translateRejection))],
   };
 }
 
