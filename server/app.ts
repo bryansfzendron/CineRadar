@@ -168,9 +168,9 @@ export async function buildApp(svc: Services, scheduler: Scheduler, auth: Auth) 
   });
 
   app.post('/api/items', async (req, reply) => {
-    const body = z.object({ kind: kindSchema, tmdbId: z.number().int().positive() }).parse(req.body);
+    const body = z.object({ kind: kindSchema, tmdbId: z.number().int().positive(), search: z.boolean().optional() }).parse(req.body);
     try {
-      const { item, created } = await requestTitle(svc, scheduler, body.kind, body.tmdbId);
+      const { item, created } = await requestTitle(svc, scheduler, body.kind, body.tmdbId, undefined, body.search === true);
       return reply.code(created ? 201 : 200).send(publicItem(item));
     } catch (err) {
       if (err instanceof NoMetadataError) return reply.code(400).send({ error: err.message });

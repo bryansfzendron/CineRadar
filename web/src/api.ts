@@ -51,7 +51,8 @@ export const api = {
   health: (force = false) => call<Health>(`/api/health${force ? '?force=1' : ''}`),
   items: (kind?: Kind) => call<Item[]>(`/api/items${kind ? `?kind=${kind}` : ''}`),
   item: (id: number) => call<ItemDetail>(`/api/items/${id}`),
-  addItem: (kind: Kind, tmdbId: number) => call<Item>('/api/items', { method: 'POST', body: json({ kind, tmdbId }) }),
+  addItem: (kind: Kind, tmdbId: number, search = false) =>
+    call<Item>('/api/items', { method: 'POST', body: json({ kind, tmdbId, ...(search ? { search: true } : {}) }) }),
   removeItem: (id: number) => call(`/api/items/${id}`, { method: 'DELETE' }),
   searchNow: (id: number) => call<{ started: boolean }>(`/api/items/${id}/search`, { method: 'POST' }),
   dispatch: (id: number, releaseId: number) => call<{ ok: boolean; via: string }>(`/api/items/${id}/releases/${releaseId}/dispatch`, { method: 'POST' }),

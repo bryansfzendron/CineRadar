@@ -35,11 +35,16 @@ export async function requestTitle(
   kind: Kind,
   tmdbId: number,
   season?: number,
+  /** Busca mesmo que já esteja no Plex/Jellyfin (botão "Buscar versões" de quem quer trocar a cópia). */
+  forceSearch = false,
 ): Promise<{ item: StoredItem; created: boolean; outcome: RequestOutcome }> {
   const wantSeason = kind === 'series' && season != null ? season : null;
   const existing = svc.store.findByTmdb(kind, tmdbId);
   if (existing) {
-    if (wantSeason == null) return { item: existing, created: false, outcome: 'exists' };
+    if (wantSeason == null) {
+      if (forceSearch) void scheduler.search(existing);
+      return { item: existing, created: false, outcome: 'exists' };
+    }
     if (existing.seasons.length && !existing.seasons.includes(wantSeason)) throw new SeasonNotFoundError(existing.seasons);
     if (!existing.onlySeasons) return { item: existing, created: false, outcome: 'has-all-seasons' };
     if (existing.onlySeasons.includes(wantSeason)) return { item: existing, created: false, outcome: 'exists' };
@@ -64,7 +69,7 @@ export async function requestTitle(
   void (async () => {
     await syncAvailability(svc).catch(() => undefined);
     const fresh = svc.store.getItem(item.id);
-    if (fresh && (fresh.status !== 'available' || wantSeason != null)) await scheduler.search(fresh);
+    if (fresh && (fresh.status !== 'available' || wantSeason != null || forceSearch)) await scheduler.search(fresh);
   })();
   return { item, created: true, outcome: 'created' };
 }

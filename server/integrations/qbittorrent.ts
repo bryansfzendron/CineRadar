@@ -80,6 +80,13 @@ export class QBittorrent {
     if (res.trim() !== 'Ok.') throw new Error(`qBittorrent recusou o torrent: ${res.trim()}`);
   }
 
+  /** Tira a tag de todos os torrents que a têm (a cópia antiga continua semeando, só deixa de ser acompanhada). */
+  async untag(tag: string): Promise<void> {
+    const list = JSON.parse(await this.call(`/torrents/info?tag=${encodeURIComponent(tag)}`)) as QbTorrent[];
+    if (list.length === 0) return;
+    await this.call('/torrents/removeTags', { hashes: list.map((t) => t.hash).join('|'), tags: tag });
+  }
+
   /** Hash do torrent mais novo com a tag. O qBittorrent baixa o .torrent em segundo plano: espera um pouco. */
   async hashByTag(tag: string, tries = 10, waitMs = 1000): Promise<string | null> {
     for (let i = 0; i < tries; i++) {

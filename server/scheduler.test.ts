@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from './db/index.ts';
-import { itemTorrent } from './engine/sync.ts';
+import { itemTorrent, replacementPending } from './engine/sync.ts';
 import { Scheduler } from './scheduler.ts';
 import type { Services } from './services.ts';
 import { SettingsStore } from './settings.ts';
@@ -76,5 +76,21 @@ describe('itemTorrent', () => {
     expect(itemTorrent(list, { id: 13, downloadHash: 'aaa' })?.hash).toBe('AAA');
     expect(itemTorrent(list, { id: 99, downloadHash: null })).toBeNull();
     expect(itemTorrent([t('x', 1, 'foo, cineradar-10')], { id: 10, downloadHash: null })?.hash).toBe('x');
+  });
+  it('troca de cópia: o hash novo vence o torrent antigo da mesma tag, mesmo pronto', () => {
+    const list = [t('old', 1, 'cineradar-9'), t('new', 0.1, 'cineradar-9')];
+    expect(itemTorrent(list, { id: 9, downloadHash: 'new' })?.hash).toBe('new');
+  });
+});
+
+describe('replacementPending', () => {
+  const base = { status: 'downloading' as const, statusDetail: 'Baixando no qBittorrent', plexKey: '123', jellyfinId: null };
+  it('segura o "disponível" enquanto a versão nova não foi importada', () => {
+    expect(replacementPending(base)).toBe(true);
+    expect(replacementPending({ ...base, status: 'sent' })).toBe(true);
+    expect(replacementPending({ ...base, statusDetail: 'Importando 1 arquivo(s) no Radarr' })).toBe(false);
+    expect(replacementPending({ ...base, status: 'available' })).toBe(false);
+    // Primeiro download (ainda não estava no Plex/Jellyfin): segue o caminho de sempre.
+    expect(replacementPending({ ...base, plexKey: null })).toBe(false);
   });
 });

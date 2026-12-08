@@ -33,7 +33,15 @@ export function DetailSheet({ id, onClose }: { id: number; onClose: () => void }
   const failed = (fallback: string) => (err: unknown) => setMessage(err instanceof Error ? err.message : fallback);
   const search = useMutation({
     mutationFn: () => api.searchNow(id),
-    onSuccess: (res) => (setMessage(res.started ? 'Busca iniciada.' : 'Já tem uma busca deste título na fila.'), refresh()),
+    onSuccess: (res) =>
+      (setMessage(
+        !res.started
+          ? 'Já tem uma busca deste título na fila.'
+          : detail.data?.status === 'available'
+            ? 'Busca iniciada. As versões novas aparecem abaixo; escolha uma com “Baixar esta” para trocar a cópia.'
+            : 'Busca iniciada.',
+      ),
+      refresh()),
     onError: failed('Não foi possível buscar.'),
   });
   const remove = useMutation({
@@ -101,7 +109,7 @@ export function DetailSheet({ id, onClose }: { id: number; onClose: () => void }
                     )}
                     <button type="button" className="btn" onClick={() => search.mutate()} disabled={search.isPending || item.status === 'searching'}>
                       <RefreshCw size={14} aria-hidden className={item.status === 'searching' ? 'spin' : undefined} />
-                      {item.status === 'searching' ? 'Buscando…' : 'Buscar agora'}
+                      {item.status === 'searching' ? 'Buscando…' : item.status === 'available' ? 'Buscar versões novas' : 'Buscar agora'}
                     </button>
                     <button
                       type="button"

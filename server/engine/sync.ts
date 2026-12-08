@@ -61,7 +61,16 @@ export async function syncDownloads(svc: Services): Promise<void> {
     const queue = item.kind === 'movie' ? queues.movie : queues.series;
     if (!queue || !item.arrId) continue;
     const records = queue.filter((r) => (item.kind === 'movie' ? r.movieId : r.seriesId) === item.arrId);
-    if (records.length === 0) continue;
+    if (records.length === 0) {
+      // Troca de cópia pelo Radarr/Sonarr: saiu da fila depois de baixar = importou (a disponibilidade não
+      // serve de sinal, a cópia antiga já estava no Plex).
+      if (isReplacement(item) && item.status === 'downloading') {
+        svc.store.update(item.id, { status: 'available', progress: null, statusDetail: 'Versão nova importada' });
+        svc.store.event(item.id, 'available', `Versão nova importada no ${item.kind === 'movie' ? 'Radarr' : 'Sonarr'}`);
+        void refreshLibraries(svc);
+      }
+      continue;
+    }
     const size = records.reduce((s, r) => s + r.size, 0);
     const left = records.reduce((s, r) => s + r.sizeleft, 0);
     const progress = size > 0 ? Math.max(0, Math.min(1, 1 - left / size)) : 0;
@@ -75,8 +84,11 @@ export async function syncDownloads(svc: Services): Promise<void> {
  * foi reenviado), vale o mais adiantado, para um reenvio não esconder o que já estava quase pronto.
  */
 export function itemTorrent<T extends Pick<QbTorrent, 'hash' | 'tags' | 'progress'>>(torrents: T[], item: Pick<StoredItem, 'id' | 'downloadHash'>): T | null {
+  // O hash gravado no envio é o torrent da vez: um anterior com a mesma tag não pode passar na frente.
+  const exact = item.downloadHash ? torrents.find((t) => t.hash.toLowerCase() === item.downloadHash) : undefined;
+  if (exact) return exact;
   const tag = itemTag(item.id);
-  const mine = torrents.filter((t) => t.hash.toLowerCase() === item.downloadHash || hasTag(t, tag));
+  const mine = torrents.filter((t) => hasTag(t, tag));
   return mine.sort((a, b) => b.progress - a.progress)[0] ?? null;
 }
 
@@ -112,7 +124,9 @@ export async function syncAvailability(svc: Services): Promise<void> {
 
     const inServer = Boolean(p || j);
     const hasFiles = item.kind === 'movie' ? radarrFiles.has(item.tmdbId) : (item.arrId ? (sonarrDone.get(item.arrId) ?? 0) > 0 : false);
-    if ((inServer || hasFiles) && item.status !== 'available') {
+    if (replacementPending(item)) {
+      // a cópia antiga já está lá; quem fecha a troca é o acompanhamento do download
+    } else if ((inServer || hasFiles) && item.status !== 'available') {
       patch.status = 'available';
       patch.progress = null;
       const where = [p && 'Plex', j && 'Jellyfin'].filter(Boolean).join(' e ');
@@ -132,6 +146,19 @@ export async function refreshLibraries(svc: Services): Promise<void> {
   if (svc.plex.configured) tasks.push(svc.plex.refreshAll().catch((err) => svc.log.warn(`Plex refresh: ${errorMessage(err)}`)));
   if (svc.jellyfin.configured) tasks.push(svc.jellyfin.refresh().catch((err) => svc.log.warn(`Jellyfin refresh: ${errorMessage(err)}`)));
   await Promise.all(tasks);
+}
+
+/** Já tem uma cópia no Plex/Jellyfin: o envio é uma troca, não o primeiro download. */
+export function isReplacement(item: Pick<StoredItem, 'plexKey' | 'jellyfinId'>): boolean {
+  return Boolean(item.plexKey || item.jellyfinId);
+}
+
+/**
+ * Troca de cópia ainda em andamento: enviado/baixando um título que já estava no Plex/Jellyfin, sem a
+ * importação começada. Enquanto isso, estar no Plex não quer dizer que a versão nova chegou.
+ */
+export function replacementPending(item: Pick<StoredItem, 'status' | 'statusDetail' | 'plexKey' | 'jellyfinId'>): boolean {
+  return ACTIVE.includes(item.status) && isReplacement(item) && !(item.statusDetail ?? '').startsWith('Importando');
 }
 
 export function isActive(item: StoredItem): boolean {

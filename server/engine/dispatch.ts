@@ -9,12 +9,20 @@ import { itemTag, magnetHash } from '../integrations/qbittorrent.ts';
 import type { Services } from '../services.ts';
 import type { StoredItem, StoredRelease } from '../store.ts';
 import { ensureArr } from './search.ts';
+import { isReplacement } from './sync.ts';
 
 export async function dispatchRelease(svc: Services, item: StoredItem, release: StoredRelease, how: 'auto' | 'manual'): Promise<string> {
   const arr = item.kind === 'movie' ? svc.radarr : svc.sonarr;
   if (!arr.configured) throw new Error(`${arr.service} não está configurado`);
   const arrId = await ensureArr(svc, item);
   const who = how === 'auto' ? 'Envio automático' : 'Aprovado';
+  // Troca de cópia (já está no Plex/Jellyfin): o torrent antigo, se ainda semeia no qBittorrent, não pode
+  // ser confundido com o novo (seria importado de novo no lugar da versão nova).
+  const replacing = isReplacement(item);
+  if (replacing) {
+    if (svc.qbit.configured) await svc.qbit.untag(itemTag(item.id)).catch(() => undefined);
+    svc.store.update(item.id, { downloadHash: null });
+  }
   let via: string;
 
   if ((release.source === 'radarr' || release.source === 'sonarr') && release.indexerId != null) {
@@ -54,7 +62,7 @@ export async function dispatchRelease(svc: Services, item: StoredItem, release: 
   svc.store.setReleaseStatus(release.id, 'sent');
   const season = release.season != null ? ` (T${release.season})` : '';
   svc.store.update(item.id, { status: 'sent', statusDetail: `Enviado ao ${via}${season}`, progress: 0 });
-  svc.store.event(item.id, 'sent', `${who}: "${release.title}" (nota ${release.score}) → ${via}`);
+  svc.store.event(item.id, 'sent', `${who}${replacing ? ' (troca da cópia atual)' : ''}: "${release.title}" (nota ${release.score}) → ${via}`);
   svc.log.info(`[dispatch] ${item.title}: ${release.title} → ${via}`);
   return via;
 }

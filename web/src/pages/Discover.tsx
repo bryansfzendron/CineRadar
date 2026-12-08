@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { DiscoverResult, Kind } from '../../../shared/types.ts';
 import { api, ApiError } from '../api.ts';
 import { OpenLinks, Poster } from '../components/PosterCard.tsx';
+import { SearchVersions } from '../components/SearchVersions.tsx';
 import { STATUS_LABEL } from '../labels.ts';
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -130,10 +131,13 @@ function ResultCard({ r }: { r: DiscoverResult }) {
             <Check size={14} aria-hidden /> {STATUS_LABEL[inList.status]}
           </span>
         ) : r.inLibrary ? (
-          <span className="want want-done own">
-            <Check size={14} aria-hidden /> Na biblioteca
-            <OpenLinks plexUrl={r.inLibrary.plexUrl} jellyfinUrl={r.inLibrary.jellyfinUrl} />
-          </span>
+          <div className="want-stack">
+            <span className="want want-done own">
+              <Check size={14} aria-hidden /> Na biblioteca
+              <OpenLinks plexUrl={r.inLibrary.plexUrl} jellyfinUrl={r.inLibrary.jellyfinUrl} />
+            </span>
+            <SearchVersions kind={r.kind} tmdbId={r.tmdbId} />
+          </div>
         ) : (
           <button type="button" className="want" onClick={() => add.mutate()} disabled={add.isPending}>
             <Plus size={14} aria-hidden /> {add.isPending ? 'Adicionando…' : 'Quero ver'}

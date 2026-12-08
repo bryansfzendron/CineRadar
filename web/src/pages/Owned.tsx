@@ -3,9 +3,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Check, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { Kind } from '../../../shared/types.ts';
 import { api, ApiError } from '../api.ts';
 import { OpenLinks, Poster } from '../components/PosterCard.tsx';
+import { SearchVersions } from '../components/SearchVersions.tsx';
 import { STATUS_LABEL } from '../labels.ts';
 
 const PAGE = 120;
@@ -16,6 +18,11 @@ export function Owned() {
   const [kind, setKind] = useState<Kind>('movie');
   const [text, setText] = useState('');
   const [shown, setShown] = useState(PAGE);
+  const [params, setParams] = useSearchParams();
+  const open = (id: number) => {
+    params.set('item', String(id));
+    setParams(params);
+  };
 
   const lib = useQuery({ queryKey: ['library', kind], queryFn: () => api.library(kind), staleTime: 60_000 });
 
@@ -72,7 +79,7 @@ export function Owned() {
             <h2 className="shelf-title">
               Na biblioteca <span className="shelf-count">{filtered.length}</span>
             </h2>
-            <p className="shelf-hint">Títulos do Plex e do Jellyfin com ID do TMDB. O CineRadar não busca de novo o que já está aqui.</p>
+            <p className="shelf-hint">Títulos do Plex e do Jellyfin com ID do TMDB. O CineRadar não busca de novo sozinho o que já está aqui; use “Buscar versões” para procurar uma cópia melhor em português.</p>
           </header>
           {filtered.length === 0 ? (
             <p className="muted">{text ? `Nenhum resultado para “${text}”.` : `Nenhum dos seus ${noun} foi encontrado.`}</p>
@@ -82,11 +89,15 @@ export function Owned() {
                 <Poster
                   key={`${e.kind}-${e.tmdbId}`}
                   data={{ kind: e.kind, title: e.title, year: e.year, posterPath: e.posterPath }}
+                  onOpen={e.inList ? () => open(e.inList!.id) : undefined}
                   action={
-                    <span className="want want-done own">
-                      <Check size={14} aria-hidden /> {e.inList ? STATUS_LABEL[e.inList.status] : 'Na biblioteca'}
-                      <OpenLinks plexUrl={e.plexUrl} jellyfinUrl={e.jellyfinUrl} />
-                    </span>
+                    <div className="want-stack">
+                      <span className="want want-done own">
+                        <Check size={14} aria-hidden /> {e.inList ? STATUS_LABEL[e.inList.status] : 'Na biblioteca'}
+                        <OpenLinks plexUrl={e.plexUrl} jellyfinUrl={e.jellyfinUrl} />
+                      </span>
+                      <SearchVersions kind={e.kind} tmdbId={e.tmdbId} />
+                    </div>
                   }
                 />
               ))}

@@ -455,6 +455,16 @@ select {
   flex-wrap: wrap;
   gap: 4px 6px;
 }
+/* Dois botões na base do cartaz ("Na biblioteca" + "Buscar versões"): o grupo é que vai para a base. */
+.want-stack {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.want-stack > .want {
+  margin-top: 0;
+}
 .open-links {
   display: inline-flex;
   gap: 8px;
